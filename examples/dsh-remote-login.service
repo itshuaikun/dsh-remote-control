@@ -1,0 +1,12 @@
+[Unit]
+Description=DSH remote login redirect (/go)
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 %h/.local/share/dsh-remote/login-redirect.py
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

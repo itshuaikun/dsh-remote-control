@@ -1,0 +1,41 @@
+{
+  "name": "dsh-remote-control",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Remote access control panel for DeepSeek Harness Desktop: Cloudflare Tunnel status and toggle from Settings UI",
+  "engines": {
+    "dsh": "^0.4.0-rc.1"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "README.md",
+    "examples"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/itshuaikun/dsh-remote-control.git"
+  },
+  "homepage": "https://github.com/itshuaikun/dsh-remote-control",
+  "bugs": {
+    "url": "https://github.com/itshuaikun/dsh-remote-control/issues"
+  }
+}

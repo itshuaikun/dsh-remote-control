@@ -1,0 +1,9 @@
+tunnel: <tunnel-uuid>
+credentials-file: /home/youruser/.cloudflared/<tunnel-uuid>.json
+ingress:
+  - hostname: dsh.example.com
+    path: ^/go$
+    service: http://127.0.0.1:3081
+  - hostname: dsh.example.com
+    service: http://127.0.0.1:3080
+  - service: http_status:404
