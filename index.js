@@ -8,6 +8,7 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { readFile } from 'node:fs/promises'
+import { renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -15,6 +16,7 @@ const exec = promisify(execFile)
 const HOME = homedir()
 const CF_CONFIG = join(HOME, '.cloudflared', 'config.yml')
 const DESKTOP_LOG = join(HOME, '.dsh', 'logs', 'dsh-desktop.log')
+const LOGIN_URL_FILE = join(HOME, '.dsh', 'remote-login-url')
 const TUNNEL_UNIT = 'dsh-remote-tunnel.service'
 const LOGIN_UNIT = 'dsh-remote-login.service'
 const INHIBIT_UNIT = 'dsh-remote-inhibit'
@@ -136,6 +138,34 @@ function ownerOnly(handler) {
 }
 
 export function apply(ctx) {
+  // Persist the current launch-token URL for the /go helper. This works even
+  // when an in-app update relaunches Desktop without preserving stdout.
+  ctx.on('webserver/entry-url', (baseUrl, entries) => {
+    queueMicrotask(() => {
+      const entry = entries.find((candidate) => {
+        try {
+          const url = new URL(candidate.url)
+          const root = new URL(baseUrl)
+          return candidate.label === 'dsh web'
+            && url.origin === root.origin
+            && url.pathname === root.pathname
+            && url.searchParams.getAll('token').length === 1
+            && Boolean(url.searchParams.get('token'))
+        } catch {
+          return false
+        }
+      })
+      if (!entry) return
+      try {
+        const tmp = LOGIN_URL_FILE + '.tmp'
+        writeFileSync(tmp, entry.url + '\n', { mode: 0o600 })
+        renameSync(tmp, LOGIN_URL_FILE)
+      } catch {
+        // The helper falls back to the Desktop log if this write fails.
+      }
+    })
+  })
+
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: '/dsh-remote/status',

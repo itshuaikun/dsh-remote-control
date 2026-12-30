@@ -124,13 +124,13 @@ Cloudflare Access 在应用前面做邮箱/身份验证时有两个副作用:
 1. 浏览器访问 `https://dsh.example.com/go` (可存为固定书签)
 2. 如果尚未登录 Cloudflare Access, 先完成邮箱验证
 3. Access 放行后, `/go` 由本机 `login-redirect.py` 处理, 它不经过 DSH 的 cross-site 检查
-4. helper 从 `~/.dsh/logs/dsh-desktop.log` 读取最近一次 Host 打印的 token URL, 提取当前 token
+4. helper 优先从插件写入的 `~/.dsh/remote-login-url` 读取当前 token URL, 再逐一尝试验证日志里的 token; 取第一个仍被当前 Host 接受的 token
 5. helper 返回 `302 Location: /?token=<current-token>` (同源相对地址)
 6. 浏览器带着 Access cookie 发起同源请求到 `/?token=...`, DSH 的 Host/Origin/Origin-Site 检查通过
 7. DSH Token 认证插件交换 token, 写入签名的 HttpOnly 登录 cookie, 重定向到应用
 8. 后续 API 和 WebSocket 都使用这个 cookie, 不再需要 token URL
 
-因此 `/go` 是固定的; token 即使每次 Desktop 重启变化, helper 也会自动读取最新值.
+因此 `/go` 是固定的; token 即使每次 Desktop 重启变化, helper 也会自动读取最新值. 即使 Desktop 自动更新后没有把 stdout 写入日志, 插件也会在 Host 就绪时通过 `webserver/entry-url` 把当前登录 URL 原子写入 `~/.dsh/remote-login-url` (权限 0600). 如果所有 token 都失效, helper 会重定向到 `/`, 已持有 DSH 浏览器 cookie 的会话仍可直接进入.
 
 ### 5. 登录认证链
 
@@ -181,6 +181,7 @@ Host 端行为:
 - 在 handler 中检查 `peer.principal.kind === 'owner'`, 非 owner 返回 403
 - 读取 `~/.cloudflared/config.yml` 获取 hostname 和 tunnel id
 - 读取 `~/.dsh/logs/dsh-desktop.log` 判断当前 token 是否可用
+- 监听 `webserver/entry-url`, 把当前带 token 的登录 URL 写入 `~/.dsh/remote-login-url`, 供 `/go` helper 使用
 - 使用 `systemctl --user` 管理用户服务
 - 使用 `systemd-run --user --unit=dsh-remote-inhibit` 管理防休眠
 
@@ -228,6 +229,7 @@ ctx.slots.register({
 | `~/.cloudflared/<uuid>.json` | 隧道凭据 |
 | `~/.cloudflared/cert.pem` | Cloudflare 登录证书 |
 | `~/.dsh/logs/dsh-desktop.log` | Desktop Host 启动日志, 保存最新 token URL |
+| `~/.dsh/remote-login-url` | 插件写入的当前带 token 登录 URL, 权限 0600 |
 | `~/.config/systemd/user/dsh-remote-tunnel.service` | cloudflared 用户服务 |
 | `~/.config/systemd/user/dsh-remote-login.service` | `/go` helper 用户服务 |
 | `~/.local/share/dsh-remote/login-redirect.py` | `/go` 登录跳转 helper |
@@ -277,7 +279,7 @@ systemctl --user enable dsh-remote-tunnel.service
 ~/.dsh/profiles/desktop/cordis.patch.yml
 ```
 
-然后重启 Desktop. 确保启动 Desktop 时 stdout 被重定向到 `~/.dsh/logs/dsh-desktop.log`, 这样 `/go` 才能读取最新 token. 例如:
+然后重启 Desktop. 建议仍把 stdout 重定向到 `~/.dsh/logs/dsh-desktop.log` 作为兜底; 新版插件会在每次 Host 启动时自动写入 `~/.dsh/remote-login-url`, 即使自动更新后 stdout 丢失也能让 `/go` 拿到当前 token. 例如:
 
 ```bash
 mkdir -p ~/.dsh/logs
@@ -315,7 +317,7 @@ curl -s -X POST http://127.0.0.1:3080/dsh-remote/disable
 | 现象 | 原因 / 处理 |
 |---|---|
 | Cloudflare 邮箱登录后页面显示 `403 forbidden` | 访问了 `/` 而不是 `/go`; 使用 `https://<host>/go` |
-| `/go` 返回 `503 token not available` | Desktop 启动日志没有 token; 用重定向 stdout 的方式重启 Desktop |
+| `/go` 跳到 `/` 后仍要求登录 | DSH 浏览器 cookie 已过期, 且当前没有有效 token; 重启 Desktop 让插件重新写入 `~/.dsh/remote-login-url` |
 | 设置页显示未配置 | `~/.cloudflared/config.yml` 缺失或未包含 tunnel/hostname; 先完成 `cloudflared tunnel login/create` |
 | 隧道开启失败 | `journalctl --user -u dsh-remote-tunnel.service -n 100` |
 | 防休眠未生效 | `systemctl --user status dsh-remote-inhibit`; 确认 `kde-inhibit` / `systemd-inhibit` 可用 |
